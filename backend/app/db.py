@@ -130,15 +130,39 @@ CREATE TABLE IF NOT EXISTS 规则键值 (
     说明 TEXT,
     更新时间 TEXT NOT NULL DEFAULT (datetime('now'))
 );
+
+-- 只读旁路：日损触线后被拒的超限单沉于此，与仿真成交簿分轨，严禁并轨。
+CREATE TABLE IF NOT EXISTS 超限拒单 (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    指纹 TEXT NOT NULL UNIQUE,
+    品种_id INTEGER NOT NULL,
+    品种代码 TEXT NOT NULL,
+    方向 TEXT NOT NULL,
+    开平 TEXT NOT NULL,
+    手数 INTEGER NOT NULL,
+    请求价 REAL,
+    拒因 TEXT NOT NULL,
+    触线状态 TEXT NOT NULL DEFAULT '已触线',
+    骨签 TEXT NOT NULL,
+    产生时间 TEXT NOT NULL DEFAULT (datetime('now'))
+);
 """
+
+# 日结行追加的触线标记列（存量库幂等迁移用）。
+_DAILY_TOUCH_COLUMNS = {
+    "日损触线": "ALTER TABLE 盈亏日结 ADD COLUMN 日损触线 INTEGER NOT NULL DEFAULT 0",
+    "触线说明": "ALTER TABLE 盈亏日结 ADD COLUMN 触线说明 TEXT NOT NULL DEFAULT ''",
+}
 
 
 def connect(db_path: str | None = None) -> sqlite3.Connection:
     path = db_path or Config.database()
     Path(path).parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(path, check_same_thread=False)
+    conn = sqlite3.connect(path, check_same_thread=False, timeout=5.0)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
+    # 写锁争用时等待而非立即抛锁，配合 BEGIN IMMEDIATE 串行化日损裁决。
+    conn.execute("PRAGMA busy_timeout = 5000")
     return conn
 
 
@@ -158,6 +182,31 @@ def get_db(db_path: str | None = None):
 def init_db(db_path: str | None = None) -> None:
     with get_db(db_path) as conn:
         conn.executescript(SCHEMA_SQL)
+        _migrate_daily_touch_columns(conn)
+
+
+def _migrate_daily_touch_columns(conn) -> None:
+    """幂等补齐日结触线列（存量库无该列时追加）。"""
+    existing = {r["name"] for r in conn.execute("PRAGMA table_info(盈亏日结)").fetchall()}
+    for column, ddl in _DAILY_TOUCH_COLUMNS.items():
+        if column not in existing:
+            conn.execute(ddl)
+
+
+@contextmanager
+def immediate_write_tx(conn):
+    """立即拿写锁的事务上下文：风控裁决与开平写入同票，杜绝触线争用双开。
+
+    进入即 BEGIN IMMEDIATE 取得 RESERVED 写锁，使并发新单串行化；
+    正常退出提交，异常回滚。
+    """
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        yield conn
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
 
 
 def row_to_dict(row: sqlite3.Row | None):

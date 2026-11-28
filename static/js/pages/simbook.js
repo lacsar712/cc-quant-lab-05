@@ -11,7 +11,8 @@ export const SimbookPanel = {
   },
   template: `
   <section>
-    <h2>仿真簿</h2>
+    <h2>仿真簿（现行安全段）</h2>
+    <p class="num" style="opacity:0.8">仅列成交持仓；日损触线拒新的超限单不进本簿，见「风控尺 · 超限只读旁路」。</p>
     <button @click="refresh">刷新</button>
     <h3>持仓</h3>
     <table class="data-table">

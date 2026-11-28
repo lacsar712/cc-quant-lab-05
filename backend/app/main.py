@@ -135,6 +135,7 @@ async def api_overview():
     with get_db() as conn:
         data = help_svc.lab_overview(conn)
         data["pnl"] = pnl_svc.pnl_overview(conn)
+        data["daily_rows"] = pnl_svc.list_daily_pnl(conn, limit=5)
         data["activity"] = help_svc.recent_activity(conn)
     return jsonify(data)
 
@@ -337,6 +338,26 @@ async def api_risk_scan():
     with get_db() as conn:
         items = risk_svc.scan_portfolio_risk(conn)
     return jsonify({"items": items})
+
+
+@app.get("/api/risk/rejected-orders")
+async def api_rejected_orders():
+    """只读旁路：日损触线后被拒的超限单（与仿真成交簿分轨）。"""
+    gate = _auth_json()
+    if gate:
+        return gate
+    with get_db() as conn:
+        return jsonify({"items": risk_svc.list_rejected_orders(conn)})
+
+
+@app.get("/api/risk/order-tracks")
+async def api_order_tracks():
+    """联查分轨：live 现行安全段 + rejected 只读旁路，两套读法不并轨。"""
+    gate = _auth_json()
+    if gate:
+        return gate
+    with get_db() as conn:
+        return jsonify(risk_svc.list_order_tracks(conn))
 
 
 @app.get("/api/pnl/daily")

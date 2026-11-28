@@ -6,6 +6,15 @@ export const OverviewPanel = {
     overview: { type: Object, default: () => ({}) },
     activity: { type: Array, default: () => [] },
   },
+  computed: {
+    dailyLock() {
+      const rows = (this.overview && this.overview.daily_rows) || [];
+      const today = rows[0];
+      if (!today) return null;
+      const touched = today.日损触线 === 1 || today.日损触线 === "1" || today.日损触线 === true;
+      return { touched, note: today.触线说明 || "" };
+    },
+  },
   template: `
   <section>
     <h2>研究总览</h2>
@@ -21,6 +30,12 @@ export const OverviewPanel = {
       <div class="stat-card">
         <div class="label">收盘权益</div>
         <div class="value num">{{ fmt(overview.pnl && overview.pnl.equity) }}</div>
+      </div>
+      <div class="stat-card" v-if="dailyLock">
+        <div class="label">日损硬闸</div>
+        <div class="value num" :class="{ 'alert-warn': dailyLock.touched }">
+          {{ dailyLock.touched ? "已触线·触线拒新" : "未触线" }}
+        </div>
       </div>
     </div>
     <h3 style="margin-top:1rem">主链进度</h3>

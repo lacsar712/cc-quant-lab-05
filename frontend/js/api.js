@@ -88,6 +88,12 @@ export const api = {
   async riskScan() {
     return parseJson(await fetch("/api/risk/scan", { method: "POST" }));
   },
+  async rejectedOrders() {
+    return parseJson(await fetch("/api/risk/rejected-orders"));
+  },
+  async orderTracks() {
+    return parseJson(await fetch("/api/risk/order-tracks"));
+  },
   async pnlDaily() {
     return parseJson(await fetch("/api/pnl/daily"));
   },
